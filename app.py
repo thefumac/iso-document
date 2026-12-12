@@ -1,63 +1,232 @@
 import os
+import re
 import shutil
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from docx import Document
+from docx.oxml.ns import qn
 
-def replace_in_runs(paragraphs, replacements):
+W_P = qn("w:p")
+W_T = qn("w:t")
+XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+
+DEFAULT_DEPARTMENT_VALUES = {
+    "{{DEPT_QA}}": "품질보증팀",
+    "{{DEPT_PROD}}": "생산팀",
+    "{{DEPT_RND}}": "개발팀",
+    "{{DEPT_SALES}}": "영업팀",
+    "{{DEPT_PURCHASE}}": "구매자재팀",
+    "{{DEPT_ADMIN}}": "경영지원팀",
+    "{{DEPT_ENV}}": "환경관리팀",
+    "{{DEPT_OHS}}": "안전보건팀",
+    "{{DEPT_IT}}": "정보보호팀",
+    "{{DEPT_EG}}": "에너지관리팀",
+}
+
+
+def expand_department_replacements(raw_replacements):
+    """부서 변수 기본값 및 _HEAD 부서장 명칭 자동 확장"""
+    expanded = dict(raw_replacements or {})
+    for dept_key, default_val in DEFAULT_DEPARTMENT_VALUES.items():
+        val = str(expanded.get(dept_key, "") or "").strip() or default_val
+        expanded[dept_key] = val
+        head_key = dept_key.replace("}}", "_HEAD}}")
+        if not str(expanded.get(head_key, "") or "").strip():
+            expanded[head_key] = val if val.endswith("장") else f"{val}장"
+    return expanded
+
+
+def _has_korean_batchim(text):
+    s = str(text or "").strip()
+    if not s:
+        return None
+    code = ord(s[-1])
+    if 0xAC00 <= code <= 0xD7A3:
+        return (code - 0xAC00) % 28 != 0
+    return None
+
+
+def _adjust_following_particle(replaced_value, after_text):
+    if not after_text:
+        return after_text
+    batchim = _has_korean_batchim(replaced_value)
+    if batchim is None:
+        return after_text
+    m = re.match(r'^([은는이가을를과와])($|[\s,.)\]\'"])', after_text)
+    if not m:
+        return after_text
+    p = m.group(1)
+    with_b = {"는": "은", "가": "이", "를": "을", "와": "과"}
+    without_b = {"은": "는", "이": "가", "을": "를", "과": "와"}
+    fixed = with_b.get(p, p) if batchim else without_b.get(p, p)
+    return (fixed + after_text[1:]) if fixed != p else after_text
+
+
+def _collect_t_elements(p_elem):
     """
-    단락(Paragraph)의 폰트, 크기, 색상 등 서식을 100% 보존하면서
-    내부 텍스트의 변수만 정밀하게 치환하는 함수
+    단일 <w:p> 요소에 속한 모든 <w:t> 요소를 문서 순서대로 수집.
+    중첩된 <w:p>(예: 텍스트 상자 내부 문단)는 제외하고 별도 문단으로 처리되도록 함.
+    <w:tab/>, <w:ptab/>, <w:fldChar/>, <w:instrText> 등은 건드리지 않음.
     """
-    for p in paragraphs:
-        p_text = p.text
-        if not any(k in p_text for k in replacements):
+    t_elems = []
+
+    def walk(node):
+        for child in node:
+            if child.tag == W_P:
+                continue
+            if child.tag == W_T:
+                t_elems.append(child)
+            else:
+                walk(child)
+
+    walk(p_elem)
+    return t_elems
+
+
+def _replace_in_p_element(p_elem, replacements):
+    """
+    paragraph.text나 run.text 전체를 덮어쓰지 않고,
+    실제 치환 대상 {{변수}}가 걸쳐 있는 <w:t> 요소들만 정밀하게 병합·치환.
+    탭(<w:tab/>, <w:ptab/>), 페이지 번호 필드(<w:fldChar>, <w:instrText>) 및
+    변수와 무관한 다른 Run의 텍스트는 100% 보존됨.
+    """
+    t_elems = _collect_t_elements(p_elem)
+    if not t_elems:
+        return
+
+    full_text = "".join(t.text or "" for t in t_elems)
+    if not any(k in full_text for k in replacements):
+        return
+
+    for k, v in replacements.items():
+        if not k:
             continue
 
-        # 1. 단일 Run 안에 변수가 온전히 포함된 경우
-        for run in p.runs:
-            for k, v in replacements.items():
-                if k in run.text:
-                    run.text = run.text.replace(k, v)
+        search_from = 0
+        while True:
+            full_text = "".join(t.text or "" for t in t_elems)
+            pos = full_text.find(k, search_from)
+            if pos == -1:
+                break
 
-        # 2. 워드 내부 XML 분할로 변수가 쪼개진 경우
-        if any(k in p.text for k in replacements):
-            combined_text = p.text
-            for k, v in replacements.items():
-                combined_text = combined_text.replace(k, v)
-            if p.runs:
-                first_run = p.runs[0]
-                first_run.text = combined_text
-                for r in p.runs[1:]:
-                    r.text = ""
+            match_start = pos
+            match_end = pos + len(k)
+
+            cursor = 0
+            replaced = False
+            last_idx = -1
+            for ti, t in enumerate(t_elems):
+                text = t.text or ""
+                t_start = cursor
+                t_end = cursor + len(text)
+                cursor = t_end
+
+                # 변수 범위에 포함되지 않는 <w:t>(예: 페이지 번호 등)는 건드리지 않음
+                if t_end <= match_start or t_start >= match_end:
+                    continue
+
+                local_start = max(0, match_start - t_start)
+                local_end = min(len(text), match_end - t_start)
+
+                if not replaced:
+                    after_part = _adjust_following_particle(v, text[local_end:])
+                    new_text = text[:local_start] + v + after_part
+                    replaced = True
+                else:
+                    after_part = _adjust_following_particle(v, text[local_end:]) if t_end >= match_end else text[local_end:]
+                    new_text = text[:local_start] + after_part
+
+                t.text = new_text
+                if new_text and (new_text[0].isspace() or new_text[-1].isspace()):
+                    t.set(XML_SPACE, "preserve")
+                last_idx = ti
+
+            if last_idx != -1:
+                last_text = t_elems[last_idx].text or ""
+                if last_text.endswith(v) or last_text == "":
+                    for nj in range(last_idx + 1, len(t_elems)):
+                        nt = t_elems[nj].text or ""
+                        if nt:
+                            fixed_nt = _adjust_following_particle(v, nt)
+                            if fixed_nt != nt:
+                                t_elems[nj].text = fixed_nt
+                            break
+
+            search_from = pos + len(v)
+
+
+def replace_in_runs(paragraphs, replacements, seen_p=None):
+    """
+    단락(Paragraph)의 탭, 페이지 번호 필드 XML 및 서식을 100% 보존하면서
+    각 Run의 텍스트(<w:t>)만 정밀하게 병합·치환하는 함수
+    """
+    for p in paragraphs:
+        p_elem = p._p
+        if seen_p is not None:
+            if p_elem in seen_p:
+                continue
+            seen_p.add(p_elem)
+        _replace_in_p_element(p_elem, replacements)
+
+
+def replace_in_tables(tables, replacements, seen_p=None, seen_cells=None):
+    """표(Table) 내부 셀의 문단 및 중첩 표까지 재귀적으로 치환"""
+    if seen_cells is None:
+        seen_cells = set()
+    for table in tables:
+        for row in table.rows:
+            for cell in row.cells:
+                if cell._tc in seen_cells:
+                    continue
+                seen_cells.add(cell._tc)
+                replace_in_runs(cell.paragraphs, replacements, seen_p=seen_p)
+                if cell.tables:
+                    replace_in_tables(cell.tables, replacements, seen_p=seen_p, seen_cells=seen_cells)
+
+
+def replace_in_container(container, replacements, seen_p=None):
+    """
+    본문 또는 머리글/바닥글 컨테이너의 문단, 표,
+    그리고 콘텐츠 컨트롤(<w:sdt>) 및 텍스트 상자 내부 <w:p>까지 모두 치환
+    """
+    if container is None:
+        return
+    if seen_p is None:
+        seen_p = set()
+
+    replace_in_runs(container.paragraphs, replacements, seen_p=seen_p)
+    replace_in_tables(container.tables, replacements, seen_p=seen_p)
+
+    # <w:sdt>(페이지 번호 블록 등) 및 텍스트 상자 내부의 <w:p>까지 누락 없이 처리
+    for p_elem in container._element.iter(W_P):
+        if p_elem in seen_p:
+            continue
+        seen_p.add(p_elem)
+        _replace_in_p_element(p_elem, replacements)
+
 
 def process_docx(file_path, replacements):
     try:
+        final_replacements = expand_department_replacements(replacements)
         doc = Document(file_path)
+        seen_p = set()
 
-        # 1. 본문 문단 치환
-        replace_in_runs(doc.paragraphs, replacements)
+        # 1. 본문 문단, 표, 콘텐츠 컨트롤/텍스트 상자 치환
+        replace_in_container(doc, final_replacements, seen_p=seen_p)
 
-        # 2. 표(테이블) 내부 셀 치환
-        for table in doc.tables:
-            for row in table.rows:
-                for cell in row.cells:
-                    replace_in_runs(cell.paragraphs, replacements)
-
-        # 3. 머리글 / 바닥글 치환
+        # 2. 머리글 / 바닥글 (일반, 첫 페이지, 짝수 페이지 모두 포함) 치환
         for section in doc.sections:
-            if section.header:
-                replace_in_runs(section.header.paragraphs, replacements)
-                for table in section.header.tables:
-                    for row in table.rows:
-                        for cell in row.cells:
-                            replace_in_runs(cell.paragraphs, replacements)
-            if section.footer:
-                replace_in_runs(section.footer.paragraphs, replacements)
-                for table in section.footer.tables:
-                    for row in table.rows:
-                        for cell in row.cells:
-                            replace_in_runs(cell.paragraphs, replacements)
+            containers = (
+                section.header,
+                section.first_page_header,
+                section.even_page_header,
+                section.footer,
+                section.first_page_footer,
+                section.even_page_footer,
+            )
+            for container in containers:
+                if container is not None and not container.is_linked_to_previous:
+                    replace_in_container(container, final_replacements, seen_p=seen_p)
 
         doc.save(file_path)
     except Exception as e:

@@ -11,3 +11,4 @@ serviceAccountKey.json
 *.pem
 *.key
 .env
+original_doc/

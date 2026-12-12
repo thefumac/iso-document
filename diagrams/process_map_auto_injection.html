@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1500px; height: 880px; background: #ffffff; overflow: hidden; font-family: "Malgun Gothic", "Noto Sans KR", sans-serif; }
+  svg { display: block; width: 1500px; height: 880px; background: #ffffff; }
+  .box-outer { fill: #ffffff; stroke: #111111; stroke-width: 2.2; stroke-dasharray: 9, 6; }
+  .box-cop-wrap { fill: #ffffff; stroke: #222222; stroke-width: 1.8; stroke-dasharray: 7, 5; }
+  .box { fill: #ffffff; stroke: #111111; stroke-width: 2.2; }
+  .arrow { fill: none; stroke: #111111; stroke-width: 2.2; }
+  .t-sys { font-size: 18px; font-weight: 700; fill: #111111; }
+  .t-side-title { font-size: 20px; font-weight: 700; fill: #111111; text-anchor: middle; }
+  .t-side-sub { font-size: 16px; font-weight: 700; fill: #111111; text-anchor: middle; }
+  .t-box-title { font-size: 18px; font-weight: 700; fill: #111111; text-anchor: middle; }
+  .t-cop-hdr { font-size: 17px; font-weight: 700; fill: #111111; }
+  .t-mp-sub { font-size: 14.5px; font-weight: 400; fill: #222222; text-anchor: middle; }
+  .item { font-size: 13.5px; font-weight: 400; fill: #222222; text-anchor: middle; }
+  .side-item { font-size: 14px; font-weight: 400; fill: #222222; text-anchor: middle; }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 1500 880" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#111111"/>
+    </marker>
+    <marker id="arr-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9 1.5 L 1 5 L 9 8.5 z" fill="#111111"/>
+    </marker>
+  </defs>
+
+  <!-- 좌측 INPUT 박스 -->
+  <rect x="28" y="38" width="160" height="804" rx="10" class="box"/>
+  <text x="108" y="325" class="t-side-title">완성차(OEM)</text>
+  <text x="108" y="352" class="t-side-title">및</text>
+  <text x="108" y="379" class="t-side-title">이해관계자</text>
+  <text x="108" y="406" class="t-side-title">요구사항</text>
+  <text x="108" y="444" class="t-side-sub">(INPUT)</text>
+  <text x="108" y="478" class="side-item">· 도면/수지·고무규격</text>
+  <text x="108" y="502" class="side-item">· 고객 CSR / PPAP</text>
+  <text x="108" y="526" class="side-item">· AIAG CQI-23 몰딩</text>
+  <text x="108" y="550" class="side-item">· IMDS / 유해물질</text>
+  <text x="108" y="574" class="side-item">· 환경·안전 법규</text>
+
+  <!-- 우측 OUTPUT 박스 -->
+  <rect x="1312" y="38" width="160" height="804" rx="10" class="box"/>
+  <text x="1392" y="325" class="t-side-title">고객만족</text>
+  <text x="1392" y="352" class="t-side-title">및</text>
+  <text x="1392" y="379" class="t-side-title">무결점 성형</text>
+  <text x="1392" y="406" class="t-side-title">부품 인도</text>
+  <text x="1392" y="444" class="t-side-sub">(OUTPUT)</text>
+  <text x="1392" y="478" class="side-item">· 무결함 적기납품</text>
+  <text x="1392" y="502" class="side-item">· 치수·외관·물성보증</text>
+  <text x="1392" y="526" class="side-item">· 수지 LOT 추적성</text>
+  <text x="1392" y="550" class="side-item">· CQI-23 적합</text>
+  <text x="1392" y="574" class="side-item">· 무재해·자원순환</text>
+
+  <!-- 중앙 QMS 외곽 점선 박스 -->
+  <rect x="232" y="38" width="1036" height="804" class="box-outer"/>
+  <text x="252" y="70" class="t-sys">자동차·플라스틱 사출·고무성형 품질경영시스템 프로세스 맵 (IATF 16949 · CQI-23)</text>
+
+  <!-- [MP] 상단 경영프로세스 박스 -->
+  <rect x="272" y="92" width="956" height="142" rx="10" class="box"/>
+  <text x="750" y="138" class="t-box-title">[MP] 경영·기획·점검·개선 프로세스 : QM-100 (P) · QM-300 (C) · QM-400 (A)</text>
+  <text x="750" y="176" class="t-mp-sub">[기획 QM-100] 조직/프로세스(101) · 경영방침/목표(102) · 리스크/기회(103) · 비상상황대응(104)</text>
+  <text x="750" y="203" class="t-mp-sub">[점검 QM-300] 고객만족/스코어카드(301) · 내부심사/CQI-23(302) · 경영검토(303)  |  [개선 QM-400] 시정조치/8D(401) · 개선(402)</text>
+
+  <!-- [COP] 중앙 고객지향프로세스 점선 영역 -->
+  <rect x="262" y="302" width="976" height="270" class="box-cop-wrap"/>
+  <text x="280" y="334" class="t-cop-hdr">[COP] 핵심 사출·고무성형 제조 가치사슬 : QM-200 실행 프로세스 (AIAG CQI-23 특수공정)</text>
+
+  <!-- COP 1 -->
+  <rect x="282" y="354" width="286" height="196" rx="10" class="box"/>
+  <text x="425" y="396" class="t-box-title">QM-211~215, 221</text>
+  <text x="425" y="422" class="t-box-title">원재료 입고 · 제습건조 · 배합</text>
+  <text x="425" y="460" class="item">· 수지/고무 입고·성적서 확인 (221)</text>
+  <text x="425" y="484" class="item">· 제습건조(온도/시간/노점)·분쇄재 관리</text>
+  <text x="425" y="508" class="item">· 수지·컴파운드 LOT 추적성 (214)</text>
+
+  <!-- COP 2 -->
+  <rect x="607" y="354" width="286" height="196" rx="10" class="box"/>
+  <text x="750" y="396" class="t-box-title">QM-231, 232 (CQI-23)</text>
+  <text x="750" y="422" class="t-box-title">사출/가류 성형 · 게이트컷/후가공</text>
+  <text x="750" y="460" class="item">· 실린더/노즐온도·사출/보압·가류 (231)</text>
+  <text x="750" y="484" class="item">· 초·중·종물 및 성형조건 순회점검</text>
+  <text x="750" y="508" class="item">· 게이트컷·초음파융착·조립 후가공</text>
+
+  <!-- COP 3 -->
+  <rect x="932" y="354" width="286" height="196" rx="10" class="box"/>
+  <text x="1075" y="396" class="t-box-title">QM-241, 223, 243</text>
+  <text x="1075" y="422" class="t-box-title">치수 · 외관 · 물성 검사 · 출하</text>
+  <text x="1075" y="460" class="item">· 웰드/싱크/플래시 한도견본 판정 (241)</text>
+  <text x="1075" y="484" class="item">· 3차원 치수·경도/인장/비중 물성시험</text>
+  <text x="1075" y="508" class="item">· 부적합품 격리(243) · 포장/출하(223)</text>
+
+  <!-- COP 내부 화살표 -->
+  <line x1="568" y1="452" x2="603" y2="452" class="arrow" marker-end="url(#arr-end)"/>
+  <line x1="893" y1="452" x2="928" y2="452" class="arrow" marker-end="url(#arr-end)"/>
+
+  <!-- [SP] 하단 지원프로세스 -->
+  <rect x="272" y="644" width="452" height="162" rx="10" class="box"/>
+  <text x="498" y="690" class="t-box-title">[SP] 사출기·금형·핫러너 보전 및 계측기 지원</text>
+  <text x="498" y="728" class="item">· 사출금형 이력·핫러너·온도조절기 보전 (QM-232)</text>
+  <text x="498" y="753" class="item">· 3차원측정기·경도계·수분계 교정·MSA 관리 (QM-242)</text>
+  <text x="498" y="778" class="item">· 작업자 자격·교육(201, 202) 및 문서/CSR 관리 (QM-203)</text>
+
+  <rect x="776" y="644" width="452" height="162" rx="10" class="box"/>
+  <text x="1002" y="690" class="t-box-title">[SP] 사출·고무 현장 환경(EM) · 협착 안전(OH) 지원</text>
+  <text x="1002" y="728" class="item">· 폐플라스틱·폐고무·가소제·배기가스 관리 (EM-201)</text>
+  <text x="1002" y="753" class="item">· 사출기 인터록·금형교체(LOTO)·국소배기 안전 (OH-201)</text>
+  <text x="1002" y="778" class="item">· 수지·컴파운드·금형 외주공급자 평가·육성 (QM-222)</text>
+
+  <line x1="728" y1="725" x2="772" y2="725" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="188" y1="163" x2="268" y2="163" class="arrow" marker-end="url(#arr-end)"/>
+  <line x1="188" y1="452" x2="278" y2="452" class="arrow" marker-end="url(#arr-end)"/>
+  <line x1="1232" y1="163" x2="1308" y2="163" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="1218" y1="452" x2="1308" y2="452" class="arrow" marker-end="url(#arr-end)"/>
+  <line x1="425" y1="238" x2="425" y2="298" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="750" y1="238" x2="750" y2="298" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="1075" y1="238" x2="1075" y2="298" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="498" y1="576" x2="498" y2="640" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="1002" y1="576" x2="1002" y2="640" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+</svg>
+</body>
+</html>

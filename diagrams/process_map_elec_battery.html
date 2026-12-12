@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1500px; height: 880px; background: #ffffff; overflow: hidden; font-family: "Malgun Gothic", "Noto Sans KR", sans-serif; }
+  svg { display: block; width: 1500px; height: 880px; background: #ffffff; }
+  .box-outer { fill: #ffffff; stroke: #111111; stroke-width: 2.2; stroke-dasharray: 9, 6; }
+  .box-cop-wrap { fill: #ffffff; stroke: #222222; stroke-width: 1.8; stroke-dasharray: 7, 5; }
+  .box { fill: #ffffff; stroke: #111111; stroke-width: 2.2; }
+  .arrow { fill: none; stroke: #111111; stroke-width: 2.2; }
+  .t-sys { font-size: 18px; font-weight: 700; fill: #111111; }
+  .t-side-title { font-size: 20px; font-weight: 700; fill: #111111; text-anchor: middle; }
+  .t-side-sub { font-size: 16px; font-weight: 700; fill: #111111; text-anchor: middle; }
+  .t-box-title { font-size: 18px; font-weight: 700; fill: #111111; text-anchor: middle; }
+  .t-cop-hdr { font-size: 17px; font-weight: 700; fill: #111111; }
+  .t-mp-sub { font-size: 14.5px; font-weight: 400; fill: #222222; text-anchor: middle; }
+  .item { font-size: 13.5px; font-weight: 400; fill: #222222; text-anchor: middle; }
+  .side-item { font-size: 14px; font-weight: 400; fill: #222222; text-anchor: middle; }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 1500 880" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#111111"/>
+    </marker>
+    <marker id="arr-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 9 1.5 L 1 5 L 9 8.5 z" fill="#111111"/>
+    </marker>
+  </defs>
+
+  <!-- 좌측 INPUT 박스 -->
+  <rect x="28" y="38" width="160" height="804" rx="10" class="box"/>
+  <text x="108" y="325" class="t-side-title">고객</text>
+  <text x="108" y="352" class="t-side-title">및</text>
+  <text x="108" y="379" class="t-side-title">이해관계자</text>
+  <text x="108" y="406" class="t-side-title">요구사항</text>
+  <text x="108" y="444" class="t-side-sub">(INPUT)</text>
+  <text x="108" y="478" class="side-item">· 회로/PCB/셀 규격</text>
+  <text x="108" y="502" class="side-item">· ESD / MSL 기준</text>
+  <text x="108" y="526" class="side-item">· CQI-17 / ISO 26262</text>
+  <text x="108" y="550" class="side-item">· RoHS/REACH/분쟁광물</text>
+  <text x="108" y="574" class="side-item">· 고전압·전기안전</text>
+
+  <!-- 우측 OUTPUT 박스 -->
+  <rect x="1312" y="38" width="160" height="804" rx="10" class="box"/>
+  <text x="1392" y="325" class="t-side-title">고객만족</text>
+  <text x="1392" y="352" class="t-side-title">및</text>
+  <text x="1392" y="379" class="t-side-title">고신뢰 전장·</text>
+  <text x="1392" y="406" class="t-side-title">배터리 인도</text>
+  <text x="1392" y="444" class="t-side-sub">(OUTPUT)</text>
+  <text x="1392" y="478" class="side-item">· 무결함 적기납품</text>
+  <text x="1392" y="502" class="side-item">· 전기적·신뢰성 보증</text>
+  <text x="1392" y="526" class="side-item">· Reel/시리얼 추적</text>
+  <text x="1392" y="550" class="side-item">· ESD·방습 무손상</text>
+  <text x="1392" y="574" class="side-item">· RoHS·무화재 달성</text>
+
+  <!-- 중앙 QMS 외곽 점선 박스 -->
+  <rect x="232" y="38" width="1036" height="804" class="box-outer"/>
+  <text x="252" y="70" class="t-sys">전기·전자·이차전지 부품 품질경영시스템 프로세스 맵 (ISO 9001:2026 · ESD / SMT / Battery)</text>
+
+  <!-- [MP] 상단 경영프로세스 박스 -->
+  <rect x="272" y="92" width="956" height="142" rx="10" class="box"/>
+  <text x="750" y="138" class="t-box-title">[MP] 경영·기획·점검·개선 프로세스 : QM-100 (P) · QM-300 (C) · QM-400 (A)</text>
+  <text x="750" y="176" class="t-mp-sub">[기획 QM-100] 조직/프로세스(101) · 경영방침/목표(102) · 리스크/기회(103) · 배터리 화재 비상대응(104)</text>
+  <text x="750" y="203" class="t-mp-sub">[점검 QM-300] 고객만족도(301) · 내부심사/CQI-17(302) · 경영검토(303)  |  [개선 QM-400] 시정조치(401) · 지속적 개선(402)</text>
+
+  <!-- [COP] 중앙 고객지향프로세스 점선 영역 -->
+  <rect x="262" y="302" width="976" height="270" class="box-cop-wrap"/>
+  <text x="280" y="334" class="t-cop-hdr">[COP] 핵심 전자·배터리 부품 제조 가치사슬 : QM-200 실행 프로세스 (EPA / SMT / Aging)</text>
+
+  <!-- COP 1 -->
+  <rect x="282" y="354" width="286" height="196" rx="10" class="box"/>
+  <text x="425" y="396" class="t-box-title">QM-214, 221, 223</text>
+  <text x="425" y="422" class="t-box-title">부품·PCB·셀 입고 · MSL 관리</text>
+  <text x="425" y="460" class="item">· 전자부품·PCB·셀 입고 및 RoHS 확인</text>
+  <text x="425" y="484" class="item">· MSL 습기노출(Floor Life)·드라이캐비닛</text>
+  <text x="425" y="508" class="item">· Reel·PCB LOT·시리얼 추적성 (214)</text>
+
+  <!-- COP 2 -->
+  <rect x="607" y="354" width="286" height="196" rx="10" class="box"/>
+  <text x="750" y="396" class="t-box-title">QM-231, 232 (CQI-17)</text>
+  <text x="750" y="422" class="t-box-title">EPA 내 SMT 실장 · 조립/권취</text>
+  <text x="750" y="460" class="item">· ESD 보호구역(EPA)·손목스트랩 접지</text>
+  <text x="750" y="484" class="item">· 솔더페이스트·리플로우 온도프로파일</text>
+  <text x="750" y="508" class="item">· 모듈 조립·권취/적층·레이저 용접</text>
+
+  <!-- COP 3 -->
+  <rect x="932" y="354" width="286" height="196" rx="10" class="box"/>
+  <text x="1075" y="396" class="t-box-title">QM-241, 243, 223</text>
+  <text x="1075" y="422" class="t-box-title">AOI/ICT·에이징 시험 · 방습출하</text>
+  <text x="1075" y="460" class="item">· AOI·ICT·내전압·절연저항·충방전 시험</text>
+  <text x="1075" y="484" class="item">· 납땜 한도견본 · 리워크 승인 (243)</text>
+  <text x="1075" y="508" class="item">· 제전·방습(MBB) 포장 및 출하 (223)</text>
+
+  <!-- COP 내부 화살표 -->
+  <line x1="568" y1="452" x2="603" y2="452" class="arrow" marker-end="url(#arr-end)"/>
+  <line x1="893" y1="452" x2="928" y2="452" class="arrow" marker-end="url(#arr-end)"/>
+
+  <!-- [SP] 하단 지원프로세스 -->
+  <rect x="272" y="644" width="452" height="162" rx="10" class="box"/>
+  <text x="498" y="690" class="t-box-title">[SP] SMT·검사설비 보전 및 계측·전장 지원</text>
+  <text x="498" y="728" class="item">· 마운터·리플로우·AOI/ICT 예방보전 (QM-232)</text>
+  <text x="498" y="753" class="item">· 내전압·충방전기·ESD 계측기 교정·MSA 관리 (QM-242)</text>
+  <text x="498" y="778" class="item">· 기능안전(ISO 26262)·인력자격·문서/CSR 지원 (QM-201~212)</text>
+
+  <rect x="776" y="644" width="452" height="162" rx="10" class="box"/>
+  <text x="1002" y="690" class="t-box-title">[SP] 유해물질 환경(EM) · 고전압/화재 안전(OH) 지원</text>
+  <text x="1002" y="728" class="item">· RoHS·REACH·분쟁광물 및 폐납·폐배터리 관리 (EM-201)</text>
+  <text x="1002" y="753" class="item">· 납땜 흄 국소배기·고전압 시험·배터리 화재 안전 (OH-201)</text>
+  <text x="1002" y="778" class="item">· PCB·전자소자·셀 공급자 평가 및 관리 (QM-222)</text>
+
+  <line x1="728" y1="725" x2="772" y2="725" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="188" y1="163" x2="268" y2="163" class="arrow" marker-end="url(#arr-end)"/>
+  <line x1="188" y1="452" x2="278" y2="452" class="arrow" marker-end="url(#arr-end)"/>
+  <line x1="1232" y1="163" x2="1308" y2="163" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="1218" y1="452" x2="1308" y2="452" class="arrow" marker-end="url(#arr-end)"/>
+  <line x1="425" y1="238" x2="425" y2="298" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="750" y1="238" x2="750" y2="298" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="1075" y1="238" x2="1075" y2="298" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="498" y1="576" x2="498" y2="640" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <line x1="1002" y1="576" x2="1002" y2="640" class="arrow" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+</svg>
+</body>
+</html>

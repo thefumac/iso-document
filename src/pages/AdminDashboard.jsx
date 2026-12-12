@@ -1,34 +1,36 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { collection, query, orderBy, onSnapshot, doc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  query,
+  orderBy,
+  onSnapshot,
+  doc,
+  updateDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
 import { signOut, onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from '../firebase';
+import { generateAndDownloadDocuments } from '../services/docProcessor';
 import manifestData from '../../template_manifest.json';
-import {
-  Users,
-  FileText,
-  Clock,
-  Search,
-  Filter,
-  Download,
-  LogOut,
-  ChevronRight,
-  Eye,
-  CheckCircle,
-  ToggleLeft,
-  ToggleRight,
-  Layers,
-  Settings
-} from 'lucide-react';
+import { Search, LogOut, Eye, X, Check, Download, Loader2 } from 'lucide-react';
+
+const RECEIPT_LABEL = {
+  TAX_INVOICE: '세금계산서',
+  CASH_RECEIPT: '현금영수증',
+  NONE: '미발행',
+};
 
 export default function AdminDashboard() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'standards'
-  
-  // 규격 활성/비활성 상태 (기본 전체 활성)
+  const [activeTab, setActiveTab] = useState('orders');
+  const [approvingId, setApprovingId] = useState(null);
+  const [adminDownloading, setAdminDownloading] = useState(false);
+  const [adminProgress, setAdminProgress] = useState({ current: 0, total: 0, percent: 0 });
+
   const [standardsStatus, setStandardsStatus] = useState({
     'ISO 9001': true,
     'IATF 16949': true,
@@ -41,7 +43,6 @@ export default function AdminDashboard() {
 
   const navigate = useNavigate();
 
-  // 인증 체크
   useEffect(() => {
     const isDemo = sessionStorage.getItem('admin_demo_auth') === 'true';
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -52,40 +53,108 @@ export default function AdminDashboard() {
     return () => unsubscribe();
   }, [navigate]);
 
-  // Firestore orders 실시간 구독
   useEffect(() => {
     const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const orderList = [];
-      snapshot.forEach((doc) => {
-        orderList.push({ id: doc.id, ...doc.data() });
-      });
-      setOrders(orderList);
-      setLoading(false);
-    }, (error) => {
-      console.warn('Firestore 구독 경고 (로컬 모드):', error);
-      setLoading(false);
-    });
-
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const orderList = [];
+        snapshot.forEach((d) => orderList.push({ id: d.id, ...d.data() }));
+        setOrders(orderList);
+        setLoading(false);
+      },
+      (error) => {
+        console.warn('Firestore 구독 경고 (로컬 모드):', error);
+        setLoading(false);
+      }
+    );
     return () => unsubscribe();
   }, []);
+
+  // 선택된 주문 실시간 동기화
+  useEffect(() => {
+    if (!selectedOrder) return;
+    const updated = orders.find((o) => o.id === selectedOrder.id);
+    if (updated) setSelectedOrder(updated);
+  }, [orders]);
 
   const handleLogout = async () => {
     sessionStorage.removeItem('admin_demo_auth');
     try {
       await signOut(auth);
-    } catch (e) {}
+    } catch {
+      // ignore
+    }
     navigate('/');
   };
 
   const toggleStandardStatus = (stdName) => {
-    setStandardsStatus(prev => ({
-      ...prev,
-      [stdName]: !prev[stdName]
-    }));
+    setStandardsStatus((prev) => ({ ...prev, [stdName]: !prev[stdName] }));
   };
 
-  // 필터링된 주문 목록
+  // 입금확인 및 발급승인
+  const handleApproveOrder = async (order) => {
+    setApprovingId(order.id);
+    try {
+      await updateDoc(doc(db, 'orders', order.id), {
+        status: 'APPROVED',
+        approvedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error('승인 업데이트 실패:', err);
+      alert(`승인 처리 중 오류가 발생했습니다: ${err.message}`);
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  // 홈택스 증빙 발행완료 체크박스 토글
+  const handleToggleReceiptIssued = async (order) => {
+    try {
+      await updateDoc(doc(db, 'orders', order.id), {
+        receiptIssued: !order.receiptIssued,
+      });
+    } catch (err) {
+      console.error('증빙 상태 업데이트 실패:', err);
+      alert(`증빙 발행 상태 변경 중 오류가 발생했습니다: ${err.message}`);
+    }
+  };
+
+  // 관리자 직접 ZIP 생성 다운로드
+  const handleAdminDirectDownload = async (order) => {
+    if (!order) return;
+    setAdminDownloading(true);
+    setAdminProgress({ current: 0, total: order.totalDocs || 0, percent: 0 });
+    try {
+      const indCode =
+        order.effectiveIndustryCode !== undefined
+          ? order.effectiveIndustryCode
+          : order.industryCode === 'auto_machining'
+          ? null
+          : order.industryCode || null;
+
+      await generateAndDownloadDocuments({
+        selectedStandards: order.selectedStandards || ['ISO 9001'],
+        replacements: order.replacements || {
+          '{{DOC_PREFIX}}': order.docPrefix || 'KM',
+          '{{COMPANY_NAME}}': order.companyName || '',
+          '{{REV_DATE}}': order.revDate || '',
+          '{{CEO_NAME}}': order.ceoName || '',
+          '{{COMPANY_ADDRESS}}': order.companyAddress || '',
+          '{{SCOPE_PRODUCTS}}': order.scopeProducts || '',
+        },
+        companyName: order.companyName || 'Company',
+        industryCode: indCode,
+        onProgress: (p) => setAdminProgress(p),
+      });
+    } catch (err) {
+      console.error('관리자 ZIP 생성 실패:', err);
+      alert(`ZIP 생성 중 오류가 발생했습니다: ${err.message}`);
+    } finally {
+      setAdminDownloading(false);
+    }
+  };
+
   const filteredOrders = orders.filter((o) => {
     const term = searchTerm.toLowerCase();
     return (
@@ -97,287 +166,375 @@ export default function AdminDashboard() {
     );
   });
 
-  // 통계 계산
   const totalOrders = orders.length;
+  const pendingOrders = orders.filter((o) => o.status === 'PENDING_PAYMENT').length;
   const totalIssuedDocs = orders.reduce((sum, o) => sum + (o.totalDocs || 0), 0);
-  const uniqueCompanies = new Set(orders.map(o => o.companyName)).size;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* 대시보드 상단 헤더 */}
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <h1 className="text-xl font-extrabold text-slate-900">관리자 전용 대시보드</h1>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">접수된 잠재 고객 리드 및 규격별 배포 상태를 관리합니다.</p>
-          </div>
+    <div className="w-full max-w-full px-6 py-8 space-y-6 overflow-x-hidden">
+      <div className="pb-5 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900 tracking-tight whitespace-nowrap">
+            관리자 대시보드
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            계좌이체 입금 확인·발급 승인, 홈택스 증빙 발행 및 규격 배포 상태를 관리합니다.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 rounded-[2px] text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 whitespace-nowrap shrink-0"
+        >
+          <LogOut className="w-3.5 h-3.5 shrink-0" />
+          <span>로그아웃</span>
+        </button>
+      </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex bg-slate-100 p-1 rounded-xl">
-              <button
-                onClick={() => setActiveTab('orders')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                  activeTab === 'orders' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                신청 리드 목록 ({orders.length})
-              </button>
-              <button
-                onClick={() => setActiveTab('standards')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                  activeTab === 'standards' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                규격 배포 통제
-              </button>
-            </div>
-
-            <button
-              onClick={handleLogout}
-              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
-              title="로그아웃"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+      {/* 핵심 지표 3단 분할 행 */}
+      <div className="border-t border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="py-4 px-5">
+          <div className="text-xs font-medium text-slate-500 whitespace-nowrap">총 접수 건수</div>
+          <div className="text-2xl font-semibold text-slate-900 mt-1 font-mono whitespace-nowrap">
+            {totalOrders} <span className="text-xs font-normal text-slate-400">건</span>
           </div>
         </div>
-
-        {/* 통계 요약 카드 */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-              <span>총 접수 건수</span>
-              <Users className="w-4 h-4 text-sky-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-2">{totalOrders} <span className="text-xs font-normal text-slate-400">건</span></div>
-          </div>
-
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-              <span>누적 발급 문서</span>
-              <FileText className="w-4 h-4 text-indigo-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-2">{totalIssuedDocs} <span className="text-xs font-normal text-slate-400">종</span></div>
-          </div>
-
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-              <span>참여 기업 수</span>
-              <CheckCircle className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-2">{uniqueCompanies} <span className="text-xs font-normal text-slate-400">개사</span></div>
+        <div className="py-4 px-5">
+          <div className="text-xs font-medium text-slate-500 whitespace-nowrap">입금 확인 대기</div>
+          <div className="text-2xl font-semibold text-amber-700 mt-1 font-mono whitespace-nowrap">
+            {pendingOrders} <span className="text-xs font-normal text-slate-400">건</span>
           </div>
         </div>
+        <div className="py-4 px-5">
+          <div className="text-xs font-medium text-slate-500 whitespace-nowrap">누적 신청 문서</div>
+          <div className="text-2xl font-semibold text-slate-900 mt-1 font-mono whitespace-nowrap">
+            {totalIssuedDocs} <span className="text-xs font-normal text-slate-400">종</span>
+          </div>
+        </div>
+      </div>
 
-        {/* 탭 1: 신청 리드 목록 */}
-        {activeTab === 'orders' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            {/* 검색 바 */}
-            <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="회사명, 담당자명, 연락처 검색..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-9 pr-3.5 py-1.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-sky-500 outline-none"
-                />
-              </div>
-              <div className="text-xs text-slate-500">
-                조회 결과: <strong>{filteredOrders.length}</strong>건
-              </div>
+      <div className="border-b border-slate-200 flex gap-6">
+        <button
+          type="button"
+          onClick={() => setActiveTab('orders')}
+          className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap shrink-0 ${
+            activeTab === 'orders'
+              ? 'border-slate-900 text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          신청 · 입금승인 목록 ({orders.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('standards')}
+          className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap shrink-0 ${
+            activeTab === 'standards'
+              ? 'border-slate-900 text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          규격 배포 통제
+        </button>
+      </div>
+
+      {activeTab === 'orders' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="relative w-full sm:w-72">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                placeholder="신청번호, 회사명, 담당자, 이메일 검색..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 rounded-[2px] border border-slate-300 text-xs focus:outline-none focus:border-slate-900"
+              />
             </div>
+            <div className="text-xs text-slate-500 whitespace-nowrap shrink-0">
+              조회 결과: {filteredOrders.length}건
+            </div>
+          </div>
 
-            {/* 테이블 */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-600">
-                <thead className="bg-slate-50 border-b border-slate-100 text-slate-400 font-bold uppercase tracking-wider text-[11px]">
+          <div className="overflow-x-auto border-t border-b border-slate-200">
+            <table className="w-full text-left text-xs text-slate-700 min-w-[980px]">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-medium">
+                <tr>
+                  <th className="px-3.5 py-3 whitespace-nowrap">신청번호 / 일시</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">회사명 (이니셜)</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">담당자 / 연락처</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">선택 규격</th>
+                  <th className="px-3.5 py-3 text-center whitespace-nowrap">결제/승인</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">증빙서류</th>
+                  <th className="px-3.5 py-3 text-center whitespace-nowrap">홈택스 발행</th>
+                  <th className="px-3.5 py-3 text-right whitespace-nowrap">처리 / 상세</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {loading ? (
                   <tr>
-                    <th className="px-5 py-3">신청번호 / 일시</th>
-                    <th className="px-5 py-3">회사명 (접두사)</th>
-                    <th className="px-5 py-3">담당자 (직함)</th>
-                    <th className="px-5 py-3">연락처 / 이메일</th>
-                    <th className="px-5 py-3">선택 규격</th>
-                    <th className="px-5 py-3 text-right">상세</th>
+                    <td colSpan="8" className="text-center py-12 text-slate-400">
+                      데이터를 불러오는 중입니다...
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loading ? (
-                    <tr>
-                      <td colSpan="6" className="text-center py-12 text-slate-400">
-                        데이터를 불러오는 중입니다...
-                      </td>
-                    </tr>
-                  ) : filteredOrders.length === 0 ? (
-                    <tr>
-                      <td colSpan="6" className="text-center py-12 text-slate-400">
-                        접수된 신청 내역이 없습니다.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredOrders.map((order) => {
-                      const dateStr = order.createdAt?.toDate
-                        ? order.createdAt.toDate().toLocaleString('ko-KR')
-                        : '방금 전';
+                ) : filteredOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan="8" className="text-center py-12 text-slate-400">
+                      접수된 신청 내역이 없습니다.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredOrders.map((order) => {
+                    const dateStr = order.createdAt?.toDate
+                      ? order.createdAt.toDate().toLocaleString('ko-KR')
+                      : '방금 전';
+                    const isPending = order.status === 'PENDING_PAYMENT';
+                    const isApproved = order.status === 'APPROVED' || order.status === 'COMPLETED';
+                    const receiptLabel = RECEIPT_LABEL[order.receiptType] || '미발행';
 
-                      return (
-                        <tr key={order.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="px-5 py-3.5">
-                            <div className="font-mono font-bold text-slate-900">{order.orderId || order.id.slice(0, 8)}</div>
-                            <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
-                              <Clock className="w-3 h-3" />
-                              <span>{dateStr}</span>
+                    return (
+                      <tr key={order.id} className="hover:bg-slate-50">
+                        <td className="px-3.5 py-3 whitespace-nowrap">
+                          <div className="font-mono font-medium text-slate-900">
+                            {order.orderId || order.id.slice(0, 8)}
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">{dateStr}</div>
+                        </td>
+                        <td className="px-3.5 py-3 whitespace-nowrap">
+                          <div className="font-medium text-slate-900">{order.companyName}</div>
+                          <div className="text-[11px] text-slate-500 font-mono">
+                            [{order.docPrefix || 'KM'}] · {order.totalDocs || 0}종
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3 whitespace-nowrap">
+                          <div className="text-slate-900">
+                            {order.managerName} <span className="text-slate-400">({order.phone})</span>
+                          </div>
+                          <div className="text-[11px] text-slate-400">{order.email}</div>
+                        </td>
+                        <td className="px-3.5 py-3">
+                          <div className="flex flex-wrap gap-1 max-w-[180px]">
+                            {order.selectedStandards?.map((std) => (
+                              <span
+                                key={std}
+                                className="px-1.5 py-0.5 border border-slate-200 bg-slate-50 text-slate-700 rounded-[2px] text-[11px] whitespace-nowrap shrink-0"
+                              >
+                                {std}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3 text-center whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-[2px] border text-[11px] font-medium whitespace-nowrap shrink-0 ${
+                              isApproved
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-amber-50 text-amber-800 border-amber-300'
+                            }`}
+                          >
+                            {isApproved ? '승인완료' : '입금대기'}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-3 whitespace-nowrap">
+                          <div className="text-slate-800">{receiptLabel}</div>
+                          {order.receiptNumber && (
+                            <div className="text-[11px] font-mono text-slate-500">
+                              {order.receiptNumber}
                             </div>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <div className="font-bold text-slate-900">{order.companyName}</div>
-                            <div className="text-[10px] text-sky-600 font-mono">[{order.docPrefix || 'KS'}]</div>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <div className="font-medium text-slate-800">{order.managerName}</div>
-                            <div className="text-[10px] text-slate-400">{order.department || '-'}</div>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <div className="font-medium text-slate-800">{order.phone}</div>
-                            <div className="text-[10px] text-slate-400">{order.email}</div>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <div className="flex flex-wrap gap-1 max-w-xs">
-                              {order.selectedStandards?.map((std) => (
-                                <span key={std} className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                                  {std}
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="px-5 py-3.5 text-right">
+                          )}
+                        </td>
+                        <td className="px-3.5 py-3 text-center whitespace-nowrap">
+                          {order.receiptType && order.receiptType !== 'NONE' ? (
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(order.receiptIssued)}
+                                onChange={() => handleToggleReceiptIssued(order)}
+                                className="w-3.5 h-3.5 accent-slate-900 cursor-pointer"
+                              />
+                              <span className="text-[11px] text-slate-600">
+                                {order.receiptIssued ? '발행완료' : '미발행'}
+                              </span>
+                            </label>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">-</span>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {isPending && (
+                              <button
+                                type="button"
+                                disabled={approvingId === order.id}
+                                onClick={() => handleApproveOrder(order)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 text-white hover:bg-slate-800 rounded-[2px] text-[11px] font-medium disabled:opacity-50 whitespace-nowrap shrink-0"
+                              >
+                                {approvingId === order.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Check className="w-3 h-3" />
+                                )}
+                                <span>입금확인(승인)</span>
+                              </button>
+                            )}
                             <button
+                              type="button"
                               onClick={() => setSelectedOrder(order)}
-                              className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-600 transition-colors"
+                              className="p-1.5 rounded-[2px] border border-slate-200 hover:bg-slate-100 text-slate-600 shrink-0"
                               title="상세보기"
                             >
-                              <Eye className="w-4 h-4" />
+                              <Eye className="w-3.5 h-3.5" />
                             </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* 탭 2: 규격 배포 상태 관리 */}
-        {activeTab === 'standards' && (
-          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">규격별 공개 및 무료 발급 상태 통제</h2>
-              <p className="text-xs text-slate-500 mt-0.5">비활성화된 규격은 사용자 신청 화면에서 일시적으로 발급이 제한됩니다.</p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+      {activeTab === 'standards' && (
+        <div className="overflow-x-auto border-t border-b border-slate-200">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs font-medium">
+              <tr>
+                <th className="py-3 px-4 whitespace-nowrap">규격명</th>
+                <th className="py-3 px-4 text-right whitespace-nowrap">공통 템플릿 수</th>
+                <th className="py-3 px-4 text-center w-32 whitespace-nowrap">공개 상태</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
               {Object.keys(standardsStatus).map((std) => {
                 const isActive = standardsStatus[std];
                 const docCount = manifestData.standards[std]?.length || 0;
-
                 return (
-                  <div
-                    key={std}
-                    className="p-4 rounded-xl border border-slate-200 flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="font-bold text-slate-900 text-sm">{std}</div>
-                      <div className="text-xs text-slate-500 mt-0.5">포함 문서: {docCount}종</div>
-                    </div>
-                    <button
-                      onClick={() => toggleStandardStatus(std)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                        isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-400'
-                      }`}
-                    >
-                      {isActive ? '공개 중' : '비공개'}
-                    </button>
-                  </div>
+                  <tr key={std}>
+                    <td className="py-3.5 px-4 font-medium text-slate-900 whitespace-nowrap">{std}</td>
+                    <td className="py-3.5 px-4 text-right font-mono text-slate-600 whitespace-nowrap">{docCount}종</td>
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => toggleStandardStatus(std)}
+                        className={`px-3 py-1 rounded-[2px] text-xs font-medium border whitespace-nowrap shrink-0 ${
+                          isActive
+                            ? 'border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-300 bg-white text-slate-500'
+                        }`}
+                      >
+                        {isActive ? '공개 중' : '비공개'}
+                      </button>
+                    </td>
+                  </tr>
                 );
               })}
-            </div>
-          </div>
-        )}
-      </div>
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {/* 주문 상세 보기 모달 */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-lg w-full shadow-2xl border border-slate-100 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-base text-slate-900">신청 세부 정보</h3>
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[2px] max-w-lg w-full border border-slate-300 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="font-semibold text-sm text-slate-900 whitespace-nowrap">신청 세부 정보</h3>
               <button
+                type="button"
                 onClick={() => setSelectedOrder(null)}
-                className="text-slate-400 hover:text-slate-700 text-xs font-bold"
+                className="p-1 text-slate-400 hover:text-slate-900 shrink-0"
               >
-                닫기
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 rounded-xl">
-                <div>
-                  <span className="text-slate-400 block">신청번호</span>
-                  <strong className="font-mono text-slate-800">{selectedOrder.orderId}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">회사명</span>
-                  <strong className="text-slate-800">{selectedOrder.companyName} ({selectedOrder.docPrefix})</strong>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">대표이사</span>
-                  <strong className="text-slate-800">{selectedOrder.ceoName || '-'}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">개정일자</span>
-                  <strong className="text-slate-800">{selectedOrder.revDate || '-'}</strong>
-                </div>
-                <div className="col-span-2">
-                  <span className="text-slate-400 block">사업장 주소</span>
-                  <span className="text-slate-800">{selectedOrder.companyAddress || '-'}</span>
-                </div>
-                <div className="col-span-2">
-                  <span className="text-slate-400 block">적용 제품군</span>
-                  <span className="text-slate-800">{selectedOrder.scopeProducts || '-'}</span>
-                </div>
+            <div className="p-5 divide-y divide-slate-200 text-xs">
+              <div className="py-2.5 grid grid-cols-3 gap-2">
+                <span className="text-slate-500 font-medium whitespace-nowrap">신청번호 / 상태</span>
+                <span className="col-span-2 font-mono text-slate-900">
+                  {selectedOrder.orderId} ({selectedOrder.status === 'PENDING_PAYMENT' ? '입금대기' : '승인완료'})
+                </span>
               </div>
-
-              <div className="p-3 bg-slate-50 rounded-xl space-y-1.5">
-                <div className="font-bold text-slate-700 mb-1">담당자 리드 정보</div>
-                <div>담당자명: <strong>{selectedOrder.managerName}</strong> ({selectedOrder.department || '-'})</div>
-                <div>이메일: <a href={`mailto:${selectedOrder.email}`} className="text-sky-600 underline">{selectedOrder.email}</a></div>
-                <div>연락처: <a href={`tel:${selectedOrder.phone}`} className="text-sky-600 underline">{selectedOrder.phone}</a></div>
+              <div className="py-2.5 grid grid-cols-3 gap-2">
+                <span className="text-slate-500 font-medium whitespace-nowrap">회사명</span>
+                <span className="col-span-2 text-slate-900">
+                  {selectedOrder.companyName} ({selectedOrder.docPrefix})
+                </span>
               </div>
-
-              <div>
-                <div className="font-bold text-slate-700 mb-1">발급된 규격 (총 {selectedOrder.totalDocs}개)</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedOrder.selectedStandards?.map(s => (
-                    <span key={s} className="px-2 py-0.5 rounded bg-sky-50 text-sky-700 font-semibold text-[11px]">
-                      {s}
-                    </span>
-                  ))}
-                </div>
+              <div className="py-2.5 grid grid-cols-3 gap-2">
+                <span className="text-slate-500 font-medium whitespace-nowrap">업종 / 규격</span>
+                <span className="col-span-2 text-slate-900">
+                  {selectedOrder.industry || '-'} · {(selectedOrder.selectedStandards || []).join(', ')} ({selectedOrder.totalDocs}종)
+                </span>
+              </div>
+              <div className="py-2.5 grid grid-cols-3 gap-2">
+                <span className="text-slate-500 font-medium whitespace-nowrap">담당자</span>
+                <span className="col-span-2 text-slate-900">
+                  {selectedOrder.managerName} ({selectedOrder.department || '-'}) · {selectedOrder.phone} · {selectedOrder.email}
+                </span>
+              </div>
+              <div className="py-2.5 grid grid-cols-3 gap-2">
+                <span className="text-slate-500 font-medium whitespace-nowrap">증빙서류</span>
+                <span className="col-span-2 text-slate-900">
+                  {RECEIPT_LABEL[selectedOrder.receiptType] || '미발행'}
+                  {selectedOrder.receiptNumber ? ` (${selectedOrder.receiptNumber})` : ''}
+                  {selectedOrder.receiptIssued ? ' · 홈택스 발행완료' : ''}
+                </span>
+              </div>
+              <div className="py-2.5 grid grid-cols-3 gap-2">
+                <span className="text-slate-500 font-medium whitespace-nowrap">사업장 주소</span>
+                <span className="col-span-2 text-slate-900">{selectedOrder.companyAddress || '-'}</span>
+              </div>
+              <div className="py-2.5 grid grid-cols-3 gap-2">
+                <span className="text-slate-500 font-medium whitespace-nowrap">인증 범위</span>
+                <span className="col-span-2 text-slate-900">{selectedOrder.scopeProducts || '-'}</span>
               </div>
             </div>
 
-            <div className="pt-2 text-right">
+            {adminDownloading && (
+              <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-700 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ZIP 패키지 생성 중...
+                </span>
+                <span className="font-mono">
+                  {adminProgress.current}/{adminProgress.total} ({adminProgress.percent}%)
+                </span>
+              </div>
+            )}
+
+            <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                {selectedOrder.status === 'PENDING_PAYMENT' && (
+                  <button
+                    type="button"
+                    disabled={approvingId === selectedOrder.id}
+                    onClick={() => handleApproveOrder(selectedOrder)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-900 text-white text-xs font-medium rounded-[2px] hover:bg-slate-800 whitespace-nowrap shrink-0"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>입금확인(승인)</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={adminDownloading}
+                  onClick={() => handleAdminDirectDownload(selectedOrder)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-900 bg-white text-slate-900 hover:bg-slate-100 text-xs font-medium rounded-[2px] disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>관리자 직접 ZIP 생성 다운로드</span>
+                </button>
+              </div>
               <button
+                type="button"
                 onClick={() => setSelectedOrder(null)}
-                className="px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-xl hover:bg-slate-800 transition-colors"
+                className="px-4 py-1.5 border border-slate-300 bg-white text-slate-700 text-xs font-medium rounded-[2px] hover:bg-slate-100 whitespace-nowrap shrink-0"
               >
-                확인
+                닫기
               </button>
             </div>
           </div>

@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "iso-document-b3142"
+  },
+  "targets": {
+    "iso-document-b3142": {
+      "hosting": {
+        "main": [
+          "isodocument"
+        ]
+      }
+    }
+  }
+}
